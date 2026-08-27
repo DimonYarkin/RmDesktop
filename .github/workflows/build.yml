@@ -1,0 +1,99 @@
+name: Build RmDesktop
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: rm-desktop/src-tauri
+
+      - name: Install npm dependencies
+        working-directory: rm-desktop
+        run: npm install --legacy-peer-deps
+
+      - name: Build Tauri app (Windows)
+        working-directory: rm-desktop
+        run: npx tauri build
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: rm-desktop/src-tauri/target/release/bundle/nsis/*.exe
+
+  build-windows-python:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        working-directory: rm-desktop-python
+        run: pip install -r requirements.txt
+
+      - name: Build exe with PyInstaller
+        working-directory: rm-desktop-python
+        run: python build_exe.py
+
+      - name: Upload Windows exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe-python
+          path: rm-desktop-python/dist/RmDesktop.exe
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: rm-desktop/src-tauri
+
+      - name: Install npm dependencies
+        working-directory: rm-desktop
+        run: npm install --legacy-peer-deps
+
+      - name: Build Tauri app (macOS)
+        working-directory: rm-desktop
+        run: npx tauri build
+
+      - name: Upload macOS dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: rm-desktop/src-tauri/target/release/bundle/dmg/*.dmg
