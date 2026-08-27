@@ -38,14 +38,36 @@ impl AppState {
 
 #[tauri::command]
 fn get_local_ip() -> String {
-    use std::net::UdpSocket;
-    let socket = UdpSocket::bind("0.0.0.0:0").ok();
-    if let Some(s) = socket {
-        let _ = s.connect("8.8.8.8:80");
-        if let Ok(addr) = s.local_addr() {
-            return addr.ip().to_string();
+    use std::process::Command;
+
+    let services = [
+        "https://api.ipify.org?format=json",
+        "https://icanhazip.com",
+        "https://ifconfig.me/ip",
+    ];
+
+    for url in &services {
+        if let Ok(output) = Command::new("curl")
+            .args(["-s", "--max-time", "5", url])
+            .output()
+        {
+            let body = String::from_utf8_lossy(&output.stdout).to_string();
+            let ip = if body.starts_with('{') {
+                serde_json::from_str::<serde_json::Value>(&body)
+                    .ok()
+                    .and_then(|v| v.get("ip").and_then(|ip| ip.as_str()).map(String::from))
+                    .unwrap_or_default()
+            } else {
+                body.trim().to_string()
+            };
+            if ip.contains('.') && !ip.is_empty() {
+                println!("[IP] External IP: {}", ip);
+                return ip;
+            }
         }
     }
+
+    println!("[IP] Could not determine external IP, using 127.0.0.1");
     "127.0.0.1".to_string()
 }
 

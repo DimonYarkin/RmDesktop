@@ -44,16 +44,32 @@ host_connections = []  # Список (reader, writer) активных соед
 
 
 def get_local_ip():
-    """Определяет внешний IP адрес."""
-    import socket
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except Exception:
-        return "127.0.0.1"
+    """Определяет текущий внешний IP адрес через внешний сервис."""
+    import urllib.request
+    services = [
+        "https://api.ipify.org?format=json",
+        "https://icanhazip.com",
+        "https://httpbin.org/ip",
+        "https://ifconfig.me/ip",
+    ]
+    for url in services:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "RmDesktop/0.1.0"})
+            resp = urllib.request.urlopen(req, timeout=5)
+            data = resp.read().decode().strip()
+            # Парсим JSON если нужно
+            if data.startswith("{"):
+                import json
+                data = json.loads(data).get("ip", "")
+            # Убираем пробелы и переносы
+            ip = data.strip()
+            if ip and "." in ip:
+                print(f"[IP] Внешний IP: {ip}")
+                return ip
+        except Exception:
+            continue
+    print("[IP] Не удалось определить внешний IP, используется 127.0.0.1")
+    return "127.0.0.1"
 
 
 def generate_code():
