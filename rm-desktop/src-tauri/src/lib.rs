@@ -36,10 +36,59 @@ impl AppState {
     }
 }
 
-#[tauri::command]
-fn get_local_ip() -> String {
-    use std::process::Command;
+#[derive(serde::Serialize)]
+struct AvailableIp {
+    label: String,
+    ip: String,
+}
 
+#[tauri::command]
+fn get_available_ips() -> Vec<AvailableIp> {
+    use std::process::Command;
+    let mut ips = Vec::new();
+
+    // Try tailscale CLI first
+    if let Ok(output) = Command::new("tailscale").args(["ip", "-4"]).output() {
+        let ts_ip = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if !ts_ip.is_empty() && ts_ip.contains('.') {
+            println!("[IP] Tailscale IP: {}", ts_ip);
+            ips.push(AvailableIp {
+                label: "Tailscale".into(),
+                ip: ts_ip,
+            });
+        }
+    }
+
+    // Fallback: scan for 100.x.x.x on utun interfaces (Tailscale CGNAT range)
+    if ips.is_empty() {
+        if let Ok(output) = Command::new("ifconfig").output() {
+            let out = String::from_utf8_lossy(&output.stdout);
+            let mut on_utun = false;
+            for line in out.lines() {
+                if line.starts_with("utun") {
+                    on_utun = true;
+                } else if !line.starts_with(' ') || line.starts_with("   ") == false {
+                    on_utun = false;
+                }
+                if on_utun && line.contains("inet 100.") {
+                    if let Some(start) = line.find("inet 100.") {
+                        let rest = &line[start + 5..];
+                        if let Some(end) = rest.find(|c: char| c.is_whitespace()) {
+                            let ip = rest[..end].to_string();
+                            println!("[IP] Tailscale (ifconfig): {}", ip);
+                            ips.push(AvailableIp {
+                                label: "Tailscale".into(),
+                                ip,
+                            });
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // External IP
     let services = [
         "https://api.ipify.org?format=json",
         "https://icanhazip.com",
@@ -62,13 +111,29 @@ fn get_local_ip() -> String {
             };
             if ip.contains('.') && !ip.is_empty() {
                 println!("[IP] External IP: {}", ip);
-                return ip;
+                ips.push(AvailableIp {
+                    label: "External".into(),
+                    ip,
+                });
+                break;
             }
         }
     }
 
-    println!("[IP] Could not determine external IP, using 127.0.0.1");
-    "127.0.0.1".to_string()
+    if ips.is_empty() {
+        ips.push(AvailableIp {
+            label: "Local".into(),
+            ip: "127.0.0.1".into(),
+        });
+    }
+
+    ips
+}
+
+#[tauri::command]
+fn get_local_ip() -> String {
+    let ips = get_available_ips();
+    ips.last().map(|i| i.ip.clone()).unwrap_or_else(|| "127.0.0.1".into())
 }
 
 #[tauri::command]
@@ -561,6 +626,7 @@ pub fn run() {
         .manage(AppState::new())
         .invoke_handler(tauri::generate_handler![
             get_local_ip,
+            get_available_ips,
             generate_code,
             start_host,
             stop_host,

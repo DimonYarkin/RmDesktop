@@ -4,6 +4,13 @@
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
 
+  interface AvailableIp {
+    label: string;
+    ip: string;
+  }
+
+  let availableIps = $state<AvailableIp[]>([]);
+  let selectedIpIndex = $state(0);
   let localIp = $state('');
   let hostPort = $state('5900');
   let hostCode = $state('');
@@ -19,9 +26,15 @@
   let copied = $state(false);
 
   onMount(async () => {
-    localIp = await invoke('get_local_ip');
+    availableIps = await invoke('get_available_ips');
+    localIp = availableIps.length > 0 ? availableIps[0].ip : '127.0.0.1';
     hostCode = await invoke('generate_code');
   });
+
+  function selectIp(index: number) {
+    selectedIpIndex = index;
+    localIp = availableIps[index].ip;
+  }
 
   async function startHost() {
     hostStatus = 'error';
@@ -115,6 +128,21 @@
       </div>
 
       {#if hostStatus === 'listening'}
+        {#if availableIps.length > 1}
+          <div class="ip-selector">
+            {#each availableIps as ipOption, i}
+              <button
+                class="ip-chip"
+                class:selected={i === selectedIpIndex}
+                onclick={() => selectIp(i)}
+              >
+                <span class="ip-chip-label">{ipOption.label}</span>
+                <span class="ip-chip-value">{ipOption.ip}:{hostPort}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+
         <div class="ip-display">
           <div class="ip-value">{localIp}:{hostPort}</div>
           <button class="copy-btn" onclick={copyIp} title="Copy to clipboard">
@@ -386,6 +414,55 @@
   @keyframes pulse {
     0%, 100% { opacity: 1; }
     50% { opacity: 0.5; }
+  }
+
+  .ip-selector {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .ip-chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border-glass);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    transition: all 0.2s;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 13px;
+  }
+
+  .ip-chip:hover {
+    background: rgba(6, 182, 212, 0.06);
+    border-color: rgba(6, 182, 212, 0.2);
+  }
+
+  .ip-chip.selected {
+    background: rgba(6, 182, 212, 0.1);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .ip-chip-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    opacity: 0.7;
+  }
+
+  .ip-chip.selected .ip-chip-label {
+    opacity: 1;
+  }
+
+  .ip-chip-value {
+    font-family: var(--font-mono);
+    font-weight: 600;
   }
 
   .ip-display {
